@@ -353,6 +353,79 @@ app.post( '/api/products/:id/report', verifyToken, async ( req, res ) => {
   }
 } );
 
+// --- Review Routes ---
+// Get reviews for a specific product
+app.get( '/api/reviews/product/:productId', async ( req, res ) => {
+  const productId = req.params.productId;
+  console.log( `Backend /api/reviews/product/:productId: Request for reviews of product ID: ${ productId }` );
+  try {
+    if ( !mongoose.Types.ObjectId.isValid( productId ) ) {
+      console.warn( `Backend /api/reviews/product/:productId: Invalid Product ID format: ${ productId }` );
+      return res.status( 400 ).json( { message: 'Invalid Product ID format.' } );
+    }
+    const reviews = await Review.find( { productId: productId } ).sort( { createdAt: -1 } );
+    console.log( `Backend /api/reviews/product/:productId: Returning ${ reviews.length } reviews.` );
+    res.status( 200 ).json( reviews );
+  } catch ( error ) {
+    console.error( "Backend /api/reviews/product/:productId: Error fetching reviews:", error );
+    res.status( 500 ).json( { message: 'Server error fetching reviews', error: error.message } );
+  }
+} );
+
+// Add a new review
+app.post( '/api/reviews', verifyToken, async ( req, res ) => {
+  const { productId, rating, reviewDescription } = req.body;
+  const reviewerEmail = req.decoded.email;
+  const reviewerName = req.decoded.name;
+  const reviewerImage = req.decoded.photoURL;
+
+  // Basic validation
+  if ( !productId || !rating || !reviewDescription ) {
+    return res.status( 400 ).json( { message: 'Product ID, rating, and description are required.' } );
+  }
+  if ( rating < 1 || rating > 5 ) {
+    return res.status( 400 ).json( { message: 'Rating must be between 1 and 5.' } );
+  }
+  // Validate productId format
+  if ( !mongoose.Types.ObjectId.isValid( productId ) ) {
+    return res.status( 400 ).json( { message: 'Invalid Product ID format.' } );
+  }
+
+  try {
+    // Check if user already reviewed
+    const existingReview = await Review.findOne( { productId, reviewerEmail } );
+    if ( existingReview ) {
+      return res.status( 409 ).json( { message: 'You have already reviewed this product.' } );
+    }
+
+    const newReview = new Review( {
+      productId,
+      reviewerEmail,
+      reviewerName,
+      reviewerImage: reviewerImage || 'https://i.ibb.co/L936N1j/male-avatar-profile-picture-vector.jpg',
+      rating,
+      reviewDescription
+    } );
+    const savedReview = await newReview.save();
+
+    // Update Product's reviewCount and averageRating
+    const product = await Product.findById( productId );
+    if ( product ) {
+      const totalRating = ( product.averageRating * product.reviewCount ) + rating;
+      product.reviewCount += 1;
+      product.averageRating = totalRating / product.reviewCount;
+      await product.save();
+    }
+
+    res.status( 201 ).json( { message: 'Review added successfully!', review: savedReview } );
+  } catch ( error ) {
+    console.error( "Backend /api/reviews: Error adding review:", error );
+    res.status( 500 ).json( { message: 'Server error adding review', error: error.message } );
+  }
+} );
+
+
+
 
 
 app.get( '/', ( req, res ) => {
