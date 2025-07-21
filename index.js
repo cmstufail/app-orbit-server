@@ -135,6 +135,52 @@ const verifyUser = async ( req, res, next ) => {
 };
 console.log( "verifyUser middleware loaded." );
 
+// Middleware: verifyModerator
+const verifyModerator = async ( req, res, next ) => {
+  if ( !req.decoded || !req.decoded.role ) { return res.status( 401 ).send( { message: 'Unauthorized access: JWT not decoded or role missing' } ); }
+  const role = req.decoded.role;
+  if ( role !== 'moderator' && role !== 'admin' ) {
+    return res.status( 403 ).send( { message: 'Forbidden access: Not a moderator or admin' } );
+  }
+  next();
+};
+console.log( "verifyModerator middleware loaded." );
+
+// Middleware: verifyAdmin
+const verifyAdmin = async ( req, res, next ) => {
+  if ( !req.decoded || !req.decoded.role ) { return res.status( 401 ).send( { message: 'Unauthorized access: JWT not decoded or role missing' } ); }
+  const role = req.decoded.role;
+  if ( role !== 'admin' ) {
+    return res.status( 403 ).send( { message: 'Forbidden access: Not an admin' } );
+  }
+  next();
+};
+console.log( "verifyAdmin middleware loaded." );
+
+
+// Middleware chains for roles)
+const adminAuth = [ verifyToken, verifyAdmin ];
+const moderatorAuth = [ verifyToken, verifyModerator ];
+const userAuth = [ verifyToken, verifyUser ];
+
+
+// --- Express App Initialization ---
+const app = express();
+const port = process.env.PORT || 5000;
+
+
+// --- Middleware ---
+app.use( cors( {
+  origin: [
+    'http://localhost:5173',
+    'https://my-deployed-app-url.com',
+  ],
+  credentials: true,
+} ) );
+app.use( express.json() );
+app.use( cookieParser() );
+
+
 
 
 app.get( '/', ( req, res ) => {
