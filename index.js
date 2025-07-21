@@ -426,6 +426,166 @@ app.post( '/api/reviews', verifyToken, async ( req, res ) => {
 
 
 
+// --- Moderator Specific Routes
+
+app.get( '/api/products/review-queue', moderatorAuth, async ( req, res ) => {
+  console.log( "productRoutes.js - /review-queue: Attempting to fetch products for review queue." );
+  try {
+    const productsToReview = await Product.find( { status: 'pending' } ).sort( { createdAt: 1 } );
+    res.status( 200 ).json( productsToReview );
+  } catch ( error ) {
+    console.error( "productRoutes.js - /review-queue: Error fetching products for review queue:", error );
+    res.status( 500 ).send( { message: 'Server error fetching review queue' } );
+  }
+} );
+
+app.get( '/api/products/reported', moderatorAuth, async ( req, res ) => {
+  console.log( "productRoutes.js - /reported: Attempting to fetch reported products." );
+  try {
+    const reportedProducts = await Product.find( { isReported: true } ).sort( { reportCount: -1, createdAt: -1 } );
+    console.log( "productRoutes.js - /reported: Reported Products Query Result:", reportedProducts );
+    res.status( 200 ).json( reportedProducts );
+  } catch ( error ) {
+    console.error( "productRoutes.js - /reported: Error fetching reported products:", error );
+    res.status( 500 ).send( { message: 'Server error fetching reported products', error: error.message } );
+  }
+} );
+
+app.patch( '/api/products/:id/mark-featured', moderatorAuth, async ( req, res ) => {
+  console.log( `productRoutes.js - /:id/mark-featured: Request to mark product ${ req.params.id } as featured.` );
+  try {
+    const productId = req.params.id;
+    const updatedProduct = await Product.findByIdAndUpdate( productId, { $set: { isFeatured: true } }, { new: true } );
+    if ( !updatedProduct ) { return res.status( 404 ).send( { message: 'Product not found.' } ); }
+    res.status( 200 ).json( { message: 'Product marked as featured', product: updatedProduct } );
+  } catch ( error ) {
+    console.error( "productRoutes.js - /:id/mark-featured: Error marking product as featured:", error );
+    res.status( 500 ).json( { message: 'Server error marking product as featured' } );
+  }
+} );
+
+app.patch( '/api/products/:id/accept', moderatorAuth, async ( req, res ) => {
+  console.log( `productRoutes.js - /:id/accept: Request to accept product ${ req.params.id }.` );
+  try {
+    const productId = req.params.id;
+    const updatedProduct = await Product.findByIdAndUpdate( productId, { $set: { status: 'accepted' } }, { new: true } );
+    if ( !updatedProduct ) { return res.status( 404 ).send( { message: 'Product not found.' } ); }
+    res.status( 200 ).json( { message: 'Product status changed to accepted', product: updatedProduct } );
+  } catch ( error ) {
+    console.error( "productRoutes.js - /:id/accept: Error accepting product:", error );
+    res.status( 500 ).json( { message: 'Server error accepting product' } );
+  }
+} );
+
+app.patch( '/api/products/:id/reject', moderatorAuth, async ( req, res ) => {
+  console.log( `productRoutes.js - /:id/reject: Request to reject product ${ req.params.id }.` );
+  try {
+    const productId = req.params.id;
+    const updatedProduct = await Product.findByIdAndUpdate( productId, { $set: { status: 'rejected' } }, { new: true } );
+    if ( !updatedProduct ) { return res.status( 404 ).send( { message: 'Product not found.' } ); }
+    res.status( 200 ).json( { message: 'Product status changed to rejected', product: updatedProduct } );
+  } catch ( error ) {
+    console.error( "productRoutes.js - /:id/reject: Error rejecting product:", error );
+    res.status( 500 ).json( { message: 'Server error rejecting product' } );
+  }
+} );
+
+
+app.get( '/api/products/:id', async ( req, res ) => {
+  try {
+    const product = await Product.findById( req.params.id );
+    if ( !product ) { return res.status( 404 ).json( { message: 'Product not found.' } ); }
+    res.status( 200 ).json( product );
+  } catch ( error ) {
+    console.error( "productRoutes.js - /:id: Error fetching product details:", error );
+    res.status( 500 ).json( { message: 'Server error fetching product details', error: error.message } );
+  }
+} );
+
+
+app.get( '/api/products/review-queue', moderatorAuth, async ( req, res ) => {
+  console.log( "productRoutes.js - /review-queue: Attempting to fetch products for review queue." );
+  try {
+    const productsToReview = await Product.find( { status: 'pending' } ).sort( { createdAt: 1 } );
+    console.log( "productRoutes.js - /review-queue: Review Queue Query Result:", productsToReview );
+    console.log( "productRoutes.js - /review-queue: Review Queue Count:", productsToReview.length );
+    res.status( 200 ).json( productsToReview );
+  } catch ( error ) {
+    console.error( "productRoutes.js - /review-queue: Error fetching products for review queue:", error );
+    res.status( 500 ).send( { message: 'Server error fetching review queue' } );
+  }
+} );
+
+app.get( '/api/products/reported', moderatorAuth, async ( req, res ) => {
+  console.log( "productRoutes.js - /reported: Attempting to fetch reported products." );
+  try {
+    const reportedProducts = await Product.find( { isReported: true } ).sort( { reportCount: -1, createdAt: -1 } );
+    console.log( "productRoutes.js - /reported: Reported Products Query Result:", reportedProducts );
+    console.log( "productRoutes.js - /reported: Reported Products Count:", reportedProducts.length );
+    res.status( 200 ).json( reportedProducts );
+  } catch ( error ) {
+    console.error( "productRoutes.js - /reported: Error fetching reported products:", error );
+    res.status( 500 ).send( { message: 'Server error fetching reported products' } );
+  }
+} );
+
+app.patch( '/api/products/:id/mark-featured', moderatorAuth, async ( req, res ) => {
+  console.log( `productRoutes.js - /:id/mark-featured: Request to mark product ${ req.params.id } as featured.` );
+  try {
+    const productId = req.params.id;
+    const updatedProduct = await Product.findByIdAndUpdate(
+      productId,
+      { $set: { isFeatured: true } },
+      { new: true }
+    );
+    if ( !updatedProduct ) { return res.status( 404 ).send( { message: 'Product not found.' } ); }
+    console.log( `productRoutes.js - /:id/mark-featured: Product ${ productId } marked as featured.` );
+    res.status( 200 ).json( { message: 'Product marked as featured', product: updatedProduct } );
+  } catch ( error ) {
+    console.error( "productRoutes.js - /:id/mark-featured: Error marking product as featured:", error );
+    res.status( 500 ).json( { message: 'Server error marking product as featured' } );
+  }
+} );
+
+app.patch( '/api/products/:id/accept', moderatorAuth, async ( req, res ) => {
+  console.log( `productRoutes.js - /:id/accept: Request to accept product ${ req.params.id }.` );
+  try {
+    const productId = req.params.id;
+    const updatedProduct = await Product.findByIdAndUpdate(
+      productId,
+      { $set: { status: 'accepted' } },
+      { new: true }
+    );
+    if ( !updatedProduct ) { return res.status( 404 ).send( { message: 'Product not found.' } ); }
+    console.log( `productRoutes.js - /:id/accept: Product ${ productId } status set to accepted.` );
+    res.status( 200 ).json( { message: 'Product status changed to accepted', product: updatedProduct } );
+  } catch ( error ) {
+    console.error( "productRoutes.js - /:id/accept: Error accepting product:", error );
+    res.status( 500 ).json( { message: 'Server error accepting product' } );
+  }
+} );
+
+app.patch( '/api/products/:id/reject', moderatorAuth, async ( req, res ) => {
+  console.log( `productRoutes.js - /:id/reject: Request to reject product ${ req.params.id }.` );
+  try {
+    const productId = req.params.id;
+    const updatedProduct = await Product.findByIdAndUpdate(
+      productId,
+      { $set: { status: 'rejected' } },
+      { new: true }
+    );
+    if ( !updatedProduct ) { return res.status( 404 ).send( { message: 'Product not found.' } ); }
+    console.log( `productRoutes.js - /:id/reject: Product ${ productId } status set to rejected.` );
+    res.status( 200 ).json( { message: 'Product status changed to rejected', product: updatedProduct } );
+  } catch ( error ) {
+    console.error( "productRoutes.js - /:id/reject: Error rejecting product:", error );
+    res.status( 500 ).json( { message: 'Server error rejecting product', error: error.message } );
+  }
+} );
+
+
+
+
 
 
 app.get( '/', ( req, res ) => {
