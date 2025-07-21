@@ -111,6 +111,30 @@ const verifyToken = async ( req, res, next ) => {
 };
 console.log( "verifyToken middleware loaded." );
 
+// Middleware: verifyUser
+const verifyUser = async ( req, res, next ) => {
+  console.log( "--- verifyUser Middleware Started ---" );
+  if ( !req.decoded || !req.decoded.email || !req.decoded.uid || !req.decoded.role ) {
+    console.error( "verifyUser: req.decoded is incomplete or missing. Blocking." );
+    return res.status( 401 ).send( { message: 'Unauthorized access: Incomplete JWT payload' } );
+  }
+  const email = req.decoded.email;
+  const uid = req.decoded.uid;
+  const role = req.decoded.role;
+  console.log( "verifyUser: Decoded email from JWT:", email );
+  console.log( "verifyUser: Decoded UID from JWT:", uid );
+  console.log( "verifyUser: Decoded Role from JWT:", role );
+
+  if ( role !== 'user' ) {
+    console.warn( `verifyUser: Blocking user ${ email } (UID: ${ uid }) with role '${ role }' because role is not 'user'.` );
+    return res.status( 403 ).send( { message: 'Forbidden access: Not a normal user' } );
+  }
+  console.log( `verifyUser: User ${ email } (Role: ${ role }, UID: ${ uid }) is authorized.` );
+  console.log( "--- verifyUser Middleware Passed ---" );
+  next();
+};
+console.log( "verifyUser middleware loaded." );
+
 
 
 app.get( '/', ( req, res ) => {
