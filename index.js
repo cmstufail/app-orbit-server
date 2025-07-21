@@ -87,6 +87,30 @@ const Payment = mongoose.model( 'Payment', paymentSchema );
 console.log( "Payment Model loaded." );
 
 
+// -- Middleware Functions --
+
+// Middleware: verifyToken)
+const verifyToken = async ( req, res, next ) => {
+  const authorization = req.headers.authorization;
+
+  if ( !authorization ) {
+    console.error( "verifyToken: No Authorization header provided. Unauthorized access." );
+    return res.status( 401 ).send( { message: 'Unauthorized access: No token in header' } );
+  }
+  const token = authorization.split( ' ' )[ 1 ];
+
+  jwt.verify( token, process.env.JWT_SECRET, ( err, decoded ) => {
+    if ( err ) {
+      console.error( "verifyToken: Token verification failed (jwt.verify):", err );
+      return res.status( 401 ).send( { message: 'Unauthorized access: Invalid token' } );
+    }
+    req.decoded = decoded;
+    console.log( "verifyToken: Token verified. Decoded Payload:", { uid: decoded.uid, email: decoded.email, role: decoded.role } );
+    next();
+  } );
+};
+console.log( "verifyToken middleware loaded." );
+
 
 
 app.get( '/', ( req, res ) => {
