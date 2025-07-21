@@ -931,7 +931,174 @@ app.delete( '/api/coupons/:id', adminAuth, async ( req, res ) => {
 } );
 
 
+// --- Moderator Specific Product Routes  ---
+app.get( '/api/products/review-queue', moderatorAuth, async ( req, res ) => {
+  console.log( "productRoutes.js - /review-queue: Attempting to fetch products for review queue." );
+  try {
+    const productsToReview = await Product.find( { status: 'pending' } ).sort( { createdAt: 1 } );
+    console.log( "productRoutes.js - /review-queue: Review Queue Query Result:", productsToReview );
+    console.log( "productRoutes.js - /review-queue: Review Queue Count:", productsToReview.length );
+    res.status( 200 ).json( productsToReview );
+  } catch ( error ) {
+    console.error( "productRoutes.js - /review-queue: Error fetching products for review queue:", error );
+    res.status( 500 ).send( { message: 'Server error fetching review queue' } );
+  }
+} );
 
+app.get( '/api/products/reported', moderatorAuth, async ( req, res ) => {
+  console.log( "productRoutes.js - /reported: Attempting to fetch reported products." );
+  try {
+    const reportedProducts = await Product.find( { isReported: true } ).sort( { reportCount: -1, createdAt: -1 } );
+    console.log( "productRoutes.js - /reported: Reported Products Query Result:", reportedProducts );
+    console.log( "productRoutes.js - /reported: Reported Products Count:", reportedProducts.length );
+    res.status( 200 ).json( reportedProducts );
+  } catch ( error ) {
+    console.error( "productRoutes.js - /reported: CRITICAL ERROR fetching reported products (check Product Model schema and DB data):", error );
+    res.status( 500 ).json( { message: 'Server error fetching reported products', error: error.message } );
+  }
+} );
+
+// --- Payment Routes ---
+app.post( '/api/payments/create-payment-intent', verifyToken, async ( req, res ) => {
+  const { amount, couponCode, userEmail, userName } = req.body;
+  const initialAmount = parseFloat( amount );
+  let finalAmount = initialAmount;
+  let appliedCouponData = null;
+
+  console.log( `Backend /api/payments/create-payment-intent: Request for amount: ${ initialAmount }, email: ${ userEmail }, coupon: ${ couponCode }` );
+  console.log( "Backend /api/payments/create-payment-intent: req.decoded from JWT:", req.decoded );
+
+  if ( isNaN( initialAmount ) || initialAmount <= 0 ) {
+    console.warn( "Backend /api/payments/create-payment-intent: Invalid amount." );
+    return res.status( 400 ).send( { message: 'Invalid amount provided.' } );
+  }
+
+  try {
+    if ( !req.decoded || req.decoded.email !== userEmail ) {
+      console.warn( `Backend /api/payments/create-payment-intent: Forbidden access. Decoded: ${ req.decoded?.email }, Requested: ${ userEmail }.` );
+      return res.status( 403 ).send( { message: 'Forbidden access: Email mismatch.' } );
+    }
+
+    const user = await User.findOne( { email: userEmail } );
+    if ( !user ) {
+      console.warn( `Backend /api/payments/create-payment-intent: User not found in DB: ${ userEmail }.` );
+      return res.status( 404 ).send( { message: 'User not found in database.' } );
+    }
+
+    if ( couponCode ) {
+      const coupon = await Coupon.findOne( { couponCode: couponCode.toUpperCase() } );
+      if ( coupon && coupon.isValid() ) {
+        finalAmount = initialAmount - coupon.discountAmount;
+        if ( finalAmount < 0 ) finalAmount = 0;
+        appliedCouponData = { couponCode: coupon.couponCode, discountAmount: coupon.discountAmount };
+        console.log( `Backend /api/payments/create-payment-intent: Coupon '${ couponCode }' applied. Final amount: ${ finalAmount }` );
+      } else {
+        console.warn( `Backend /api/payments/create-payment-intent: Invalid or expired coupon code: ${ couponCode }.` );
+      }
+    }
+
+    const finalAmountInCents = Math.round( finalAmount * 100 );
+
+    const paymentIntent = await stripe.paymentIntents.create( {
+      amount: finalAmountInCents,
+      currency: "usd",
+      metadata: { userEmail, userName, userId: user._id.toString(), paymentFor: 'membership_subscription', originalAmount: initialAmount, finalAmount, couponCode: appliedCouponData?.couponCode || 'N/A', couponDiscount: appliedCouponData?.discountAmount || 0 },
+    } );
+
+    console.log( `Backend /api/payments/create-payment-intent: Payment Intent created for ${ userEmail }. Client Secret: ${ paymentIntent.client_secret.substring( 0, 10 ) }...` );
+    res.status( 200 ).send( { clientSecret: paymentIntent.client_secret } );
+
+  } catch ( error ) {
+    console.error( "Backend /api/payments/create-payment-intent: CRITICAL ERROR creating payment intent:", error );
+    res.status( 500 ).json( { message: 'Server error while creating payment intent.', error: error.message } );
+  }
+} );
+
+app.post( '/api/payments/confirm-payment', verifyToken, async ( req, res ) => {
+  const { paymentIntentId, userEmail, userName, amount, couponCodeUsed, couponDiscount, membershipPlan } = req.body;
+
+  console.log( `Backend /api/payments/confirm-payment: Confirmation request for Payment Intent: ${ paymentIntentId }` );
+
+  if ( !paymentIntentId || !userEmail || !amount ) {
+    return res.status( 400 ).send( { message: 'Payment Intent ID, user email, and amount are required.' } );
+  }
+
+  try {
+    const paymentIntent = await stripe.paymentIntents.retrieve( paymentIntentId );
+
+    if ( paymentIntent.status !== 'succeeded' ) {
+      console.warn( `Backend /api/payments/confirm-payment: Payment Intent ${ paymentIntentId } status is not succeeded: ${ paymentIntent.status }` );
+      return res.status( 400 ).send( { message: `Payment not successful. Status: ${ paymentIntent.status }.` } );
+    }
+
+    const user = await User.findOne( { email: userEmail } );
+    if ( !user ) {
+      console.error( `Backend /api/payments/confirm-payment: User not found in DB for email: ${ userEmail }.` );
+      return res.status( 404 ).send( { message: 'User not found in database for membership update.' } );
+    }
+
+    const newExpiryDate = new Date();
+    newExpiryDate.setMonth( newExpiryDate.getMonth() + 1 );
+
+    user.membershipStatus = membershipPlan?.planId === 'monthly_basic' ? 'subscribed' : 'premium';
+    user.membershipExpiry = newExpiryDate;
+    await user.save();
+    console.log( `Backend /api/payments/confirm-payment: User ${ userEmail } membership updated to ${ user.membershipStatus }.` );
+
+    const newPayment = new Payment( {
+      transactionId: paymentIntentId,
+      userEmail: userEmail,
+      userName: userName,
+      userId: user._id,
+      amount: amount,
+      currency: paymentIntent.currency,
+      paymentFor: 'membership_subscription',
+      membershipPlan: membershipPlan,
+      couponCodeUsed: couponCodeUsed,
+      couponDiscount: couponDiscount,
+      stripeCustomerId: paymentIntent.customer,
+      stripePaymentIntentId: paymentIntent.id,
+      status: paymentIntent.status,
+    } );
+    await newPayment.save();
+    console.log( `Backend /api/payments/confirm-payment: Payment record created for ${ userEmail }.` );
+
+    res.status( 200 ).json( { message: 'Payment successful and membership updated!', user: user } );
+
+  } catch ( error ) {
+    console.error( "Backend /api/payments/confirm-payment: Error confirming payment or updating membership:", error );
+    res.status( 500 ).json( { message: 'Server error processing payment confirmation.', error: error.message } );
+  }
+} );
+
+app.get( '/api/payments/history/:userEmail', verifyToken, async ( req, res ) => {
+  const userEmail = req.params.userEmail;
+  console.log( `Backend /api/payments/history/:userEmail: Request for payment history of ${ userEmail }.` );
+
+  if ( req.decoded.email !== userEmail ) {
+    console.warn( `Backend /api/payments/history/:userEmail: Forbidden access. Decoded: ${ req.decoded?.email }, Requested: ${ userEmail }. Blocking.` );
+    return res.status( 403 ).send( { message: 'Forbidden access: Cannot view other users\' payment history' } );
+  }
+
+  try {
+    const userPayments = await Payment.find( { userEmail: userEmail } ).sort( { createdAt: -1 } );
+    res.status( 200 ).json( userPayments );
+  } catch ( error ) {
+    console.error( "Backend /api/payments/history/:userEmail: Error fetching payment history:", error );
+    res.status( 500 ).json( { message: 'Server error fetching payment history', error: error.message } );
+  }
+} );
+
+app.get( '/api/payments/all', adminAuth, async ( req, res ) => {
+  console.log( "Backend /api/payments/all: Admin requested all payments." );
+  try {
+    const allPayments = await Payment.find( {} ).sort( { createdAt: -1 } );
+    res.status( 200 ).json( allPayments );
+  } catch ( error ) {
+    console.error( "Backend /api/payments/all: Error fetching all payments:", error );
+    res.status( 500 ).json( { message: 'Server error fetching all payments', error: error.message } );
+  }
+} );
 
 app.get( '/', ( req, res ) => {
   res.send( 'Hello from appOrbit Server..' )
