@@ -1,67 +1,98 @@
 require( 'dotenv' ).config();
-const express = require('express');
-const { MongoClient, ServerApiVersion } = require('mongodb');
-const cors = require('cors');
-
-const app = express();
-const port = process.env.PORT || 5000;
-
-// --- Middleware ---
-app.use(cors({
-    origin: ['http://localhost:5173', 'https://deployed-app-url.com'],
-    credentials: true,
-}));
-app.use(express.json());
-
-// --- MongoDB Connection ---
-const uri = `mongodb+srv://${process.env.DB_USER}:${process.env.DB_PASS}@cluster0.mnsgniq.mongodb.net/?retryWrites=true&w=majority&appName=Cluster0`;
-
-const client = new MongoClient(uri, {
-    serverApi: {
-        version: ServerApiVersion.v1,
-        strict: true,
-        deprecationErrors: true,
-    }
-});
-
-async function run() {
-    try {
-        // 1. Connect to the database and keep the connection open
-        await client.connect();
-        console.log("You successfully connected to MongoDB!");
-
-        // 2. Define your database collections here
-        // This makes them available for all your API routes
-        const productCollection = client.db("appOrbitDB").collection("products");
-        const userCollection = client.db("appOrbitDB").collection("users");
-        // Add other collections as needed (reviews, coupons, etc.)
+const express = require( 'express' );
+const cors = require( 'cors' );
+const mongoose = require( 'mongoose' );
+const jwt = require( 'jsonwebtoken' );
+const stripe = require( 'stripe' )( process.env.STRIPE_SECRET_KEY );
+const cookieParser = require( 'cookie-parser' );
 
 
-        // --- API Routes ---
-        // All your API routes will go here, inside the run() function
-        // Example route to get featured products:
-        app.get('/api/products/featured', async (req, res) => {
-            const featuredProducts = await productCollection.find({ isFeatured: true }).toArray();
-            res.send(featuredProducts);
-        });
+// -- User Model --
+const userSchema = new mongoose.Schema( {
+  uid: { type: String, required: true, unique: true, trim: true },
+  email: { type: String, required: true, unique: true, trim: true, lowercase: true },
+  name: { type: String, required: true, trim: true },
+  photoURL: { type: String, default: 'https://i.ibb.co/L936N1j/male-avatar-profile-picture-vector.jpg' },
+  role: { type: String, enum: [ 'user', 'moderator', 'admin' ], default: 'user', required: true },
+  membershipStatus: { type: String, enum: [ 'none', 'subscribed', 'premium' ], default: 'none', required: true },
+  membershipExpiry: { type: Date, default: null },
+}, { timestamps: true } );
+const User = mongoose.model( 'User', userSchema );
+console.log( "User Model loaded." );
+
+// -- Product Model --
+const productSchema = new mongoose.Schema( {
+  name: { type: String, required: true, trim: true },
+  image: { type: String, required: true },
+  description: { type: String, required: true },
+  tags: { type: [ String ], default: [] },
+  upvotes: { type: Number, default: 0 },
+  status: { type: String, enum: [ 'pending', 'accepted', 'rejected' ], default: 'pending' },
+  isFeatured: { type: Boolean, default: false },
+  isReported: { type: Boolean, default: false },
+  reportCount: { type: Number, default: 0 },
+  upvotedBy: { type: [ String ], default: [] },
+  owner: {
+    id: { type: String, required: true },
+    name: { type: String, required: true },
+    email: { type: String, required: true }
+  },
+  externalLink: { type: String, trim: true },
+  reviewCount: { type: Number, default: 0 },
+  averageRating: { type: Number, default: 0 },
+}, { timestamps: true } );
+const Product = mongoose.model( 'Product', productSchema );
+console.log( "Product Model loaded." );
+
+//  -- Review Model --
+const reviewSchema = new mongoose.Schema( {
+  productId: { type: mongoose.Schema.Types.ObjectId, ref: 'Product', required: true },
+  reviewerEmail: { type: String, required: true, trim: true },
+  reviewerName: { type: String, required: true, trim: true },
+  reviewerImage: { type: String, default: '' },
+  rating: { type: Number, required: true, min: 1, max: 5 },
+  reviewDescription: { type: String, required: true, trim: true },
+}, { timestamps: true } );
+const Review = mongoose.model( 'Review', reviewSchema );
+console.log( "Review Model loaded." );
+
+// -- Coupon Model --
+const couponSchema = new mongoose.Schema( {
+  couponCode: { type: String, required: true, unique: true, trim: true, uppercase: true },
+  discountAmount: { type: Number, required: true, min: 0 },
+  expiryDate: { type: Date, required: true },
+  couponDescription: { type: String, required: true, trim: true },
+}, { timestamps: true } );
+couponSchema.methods.isValid = function () { return this.expiryDate > new Date(); };
+const Coupon = mongoose.model( 'Coupon', couponSchema );
+console.log( "Coupon Model loaded." );
+
+// -- Payment Model--
+const paymentSchema = new mongoose.Schema( {
+  transactionId: { type: String, required: true, unique: true, trim: true },
+  userEmail: { type: String, required: true, trim: true },
+  userName: { type: String, required: true, trim: true },
+  userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+  amount: { type: Number, required: true, min: 0 },
+  currency: { type: String, required: true, default: 'usd', trim: true },
+  paymentFor: { type: String, required: true, enum: [ 'membership_subscription' ] },
+  membershipPlan: { planName: { type: String }, planId: { type: String } },
+  couponCodeUsed: { type: String, default: null },
+  couponDiscount: { type: Number, default: 0 },
+  stripeCustomerId: { type: String, trim: true, default: null },
+  stripePaymentIntentId: { type: String, trim: true, default: null },
+  status: { type: String, enum: [ 'pending', 'succeeded', 'failed', 'refunded' ], default: 'pending' },
+}, { timestamps: true } );
+const Payment = mongoose.model( 'Payment', paymentSchema );
+console.log( "Payment Model loaded." );
 
 
-        // --- Test Route ---
-        app.get('/', (req, res) => {
-            res.send('AppOrbit server is running!');
-        });
 
-        // --- Start the Server ---
-        app.listen(port, () => {
-            console.log(`AppOrbit server is listening on port ${port}`);
-        });
 
-    } catch (error) {
-        // Log any errors that occur during the connection
-        console.error("Failed to connect to MongoDB", error);
-    }
-    // 3. The `finally` block with `client.close()` has been removed.
-    // The connection should not be closed while the server is running.
-}
+app.get( '/', ( req, res ) => {
+  res.send( 'Hello from appOrbit Server..' )
+} )
 
-run().catch(console.dir);
+app.listen( port, () => {
+  console.log( `plantNet is running on port ${ port }` )
+} )
