@@ -181,6 +181,178 @@ app.use( express.json() );
 app.use( cookieParser() );
 
 
+// --- Database Connection with Mongoose ---
+mongoose.connect( process.env.MONGO_URI )
+  .then( ( m ) => {
+    console.log( "You successfully connected to MongoDB!" );
+    console.log( "CONNECTED TO DATABASE:", m.connections[ 0 ].name );
+    console.log( "SERVER STARTUP: JWT_SECRET loaded (first 5 chars):", process.env.JWT_SECRET ? process.env.JWT_SECRET.substring( 0, 5 ) + '...' : 'NOT LOADED' );
+    console.log( "SERVER STARTUP: NODE_ENV:", process.env.NODE_ENV );
+  } )
+  .catch( err => console.error( "Failed to connect to MongoDB", err ) );
+
+
+// --- API Routes ---
+
+// Route for Firebase Login Success / JWT Issuance (Auth Route)
+
+// POST /api/auth/jwt
+app.post( '/api/auth/jwt', async ( req, res ) => {
+
+  const firebaseUid = req.body.uid;
+  const userEmail = req.body.email;
+  const userName = req.body.name;
+  const userPhoto = req.body.photo;
+
+  if ( !firebaseUid || !userEmail ) {
+    return res.status( 400 ).send( { message: 'User UID and Email are required.' } );
+  }
+
+  try {
+    let user = await User.findOne( { uid: firebaseUid } );
+    if ( !user ) { user = await User.findOne( { email: userEmail } ); }
+
+    if ( !user ) {
+      console.log( `authRoute.js - /jwt: Creating new user in DB: ${ userEmail }` );
+      user = new User( {
+        uid: firebaseUid, email: userEmail, name: userName || 'Anonymous User',
+        photoURL: userPhoto || 'https://i.ibb.co/L936N1j/male-avatar-profile-picture-vector.jpg',
+        role: 'user',
+        membershipStatus: 'none'
+      } );
+      await user.save();
+    } else {
+      console.log( `authRoute.js - /jwt: User found in DB (${ userEmail }). Updating profile.` );
+      user.name = userName || user.name;
+      user.photoURL = userPhoto || user.photoURL;
+      await user.save();
+    }
+
+    const customJwtPayload = {
+      email: user.email,
+      uid: user.uid,
+      role: user.role,
+      membershipStatus: user.membershipStatus
+    };
+    const customToken = jwt.sign( customJwtPayload, process.env.JWT_SECRET, { expiresIn: '7d' } );
+
+    // token HTTP-only 
+    res.cookie( 'token', customToken, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'Lax',
+      maxAge: 7 * 24 * 60 * 60 * 1000
+    } ).status( 200 ).json( { message: 'JWT token set in cookie', user: user, token: customToken } );
+
+  } catch ( error ) {
+    console.error( "Error in /api/auth/jwt endpoint (catch block):", error );
+    if ( error.code === 11000 ) { return res.status( 409 ).json( { message: `User with email ${ req.body.email } already exists.` } ); }
+    res.status( 500 ).json( { message: 'Internal server error processing authentication', error: error.message } );
+  }
+} );
+
+
+// --- Product Routes ---
+
+// General GET for all products
+app.get( '/api/products', async ( req, res ) => {
+  const page = parseInt( req.query.page ) || 1;
+  const limit = parseInt( req.query.limit ) || 6;
+  const skip = ( page - 1 ) * limit;
+  const searchTag = req.query.search;
+  let query = { status: 'accepted' };
+  if ( searchTag ) { query.tags = { $regex: searchTag, $options: 'i' }; }
+  try {
+    const products = await Product.find( query )
+      .skip( skip ).limit( limit ).sort( { createdAt: -1 } );
+    const totalProducts = await Product.countDocuments( query );
+    res.status( 200 ).json( { products, totalProducts, totalPages: Math.ceil( totalProducts / limit ), currentPage: page } );
+  } catch ( error ) {
+    console.error( "productRoutes.js - /: Error fetching all products:", error );
+    res.status( 500 ).json( { message: 'Server error fetching products', error: error.message } );
+  }
+} );
+
+// Specific GET routes
+app.get( '/api/products/featured', async ( req, res ) => {
+  console.log( "productRoutes.js - /featured: Attempting to fetch products with query: { isFeatured: true, status: 'accepted' }" );
+  try {
+    const featuredProducts = await Product.find( { isFeatured: true, status: 'accepted' } )
+      .sort( { createdAt: -1 } ).limit( 4 );
+    console.log( "productRoutes.js - /featured: Featured Products Query Result:", featuredProducts );
+    console.log( "productRoutes.js - /featured: Featured Products Count:", featuredProducts.length );
+    res.status( 200 ).json( featuredProducts );
+  } catch ( error ) {
+    console.error( "productRoutes.js - /featured: Error fetching featured products:", error );
+    res.status( 500 ).json( { message: 'Error fetching featured products', error: error.message } );
+  }
+} );
+
+app.get( '/api/products/trending', async ( req, res ) => {
+  try {
+    const trendingProducts = await Product.find( { status: 'accepted' } )
+      .sort( { upvotes: -1 } ).limit( 6 );
+    res.status( 200 ).json( trendingProducts );
+  } catch ( error ) {
+    console.error( "productRoutes.js - /trending: Error fetching trending products:", error );
+    res.status( 500 ).json( { message: 'Server error fetching trending products', error: error.message } );
+  }
+} );
+
+
+// Specific POST/PATCH/DELETE routes
+app.post( '/api/products/add-product', verifyToken, verifyUser, async ( req, res ) => {
+  const { name, image, description, tags, upvotes, externalLink, owner } = req.body;
+  console.log( "productRoutes.js - /add-product: Incoming req.body:", req.body );
+  if ( !req.decoded || req.decoded.uid !== owner.id ) { return res.status( 403 ).json( { message: 'Forbidden: Owner ID mismatch with authenticated user.' } ); }
+  try {
+    const user = await User.findOne( { uid: req.decoded.uid } );
+    if ( !user ) { return res.status( 404 ).json( { message: 'User not found in database.' } ); }
+    if ( user.membershipStatus === 'none' ) {
+      const userProductCount = await Product.countDocuments( { 'owner.id': user.uid } );
+      if ( userProductCount >= 1 ) { return res.status( 403 ).json( { message: 'As a non-subscriber, you can only add 1 product. Please subscribe for unlimited additions.' } ); }
+    }
+    const newProduct = new Product( { name, image, description, tags: tags || [], upvotes: upvotes || 0, owner: { id: owner.id, name: owner.name, email: owner.email }, status: 'pending', isFeatured: false, isReported: false, reportCount: 0, upvotedBy: [] } );
+    console.log( "productRoutes.js - /add-product: Product object before saving:", newProduct );
+    const savedProduct = await newProduct.save();
+    res.status( 201 ).json( { message: 'Product added successfully for review!', product: savedProduct } );
+  } catch ( error ) {
+    console.error( "productRoutes.js - /add-product: Error in catch block:", error );
+    if ( error.name === 'ValidationError' ) { return res.status( 400 ).json( { message: 'Product validation failed', errors: error.message } ); }
+    res.status( 500 ).json( { message: 'Server error adding product', error: error.message } );
+  }
+} );
+
+//  Specific user product list
+app.get( '/api/products/my-products/:email', verifyToken, async ( req, res ) => {
+  const userEmail = req.params.email;
+  if ( req.decoded.email !== userEmail ) { return res.status( 403 ).send( { message: 'Forbidden access: Cannot view other users\' products' } ); }
+  try {
+    const userProducts = await Product.find( { 'owner.email': userEmail } ).sort( { createdAt: -1 } );
+    res.status( 200 ).json( userProducts );
+  } catch ( error ) {
+    console.error( "productRoutes.js - /my-products: Error fetching user's products:", error );
+    res.status( 500 ).json( { message: 'Server error fetching user products', error: error.message } );
+  }
+} );
+
+// Specific report action
+app.post( '/api/products/:id/report', verifyToken, async ( req, res ) => {
+  const productId = req.params.id;
+  const reporterUid = req.decoded.uid;
+  const { reason } = req.body;
+  try {
+    const product = await Product.findById( productId );
+    if ( !product ) { return res.status( 404 ).json( { message: 'Product not found.' } ); }
+    product.isReported = true; product.reportCount = ( product.reportCount || 0 ) + 1;
+    await product.save();
+    res.status( 200 ).json( { message: 'Product reported successfully. It will be reviewed by moderators.', product } );
+  } catch ( error ) {
+    console.error( "productRoutes.js - /:id/report: Error reporting product:", error );
+    res.status( 500 ).json( { message: 'Server error reporting product', error: error.message } );
+  }
+} );
+
 
 
 app.get( '/', ( req, res ) => {
