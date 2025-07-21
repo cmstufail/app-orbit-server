@@ -586,6 +586,53 @@ app.patch( '/api/products/:id/reject', moderatorAuth, async ( req, res ) => {
 
 
 
+// --- Admin Only Product Actions ---
+
+app.delete( '/api/products/admin-delete/:id', adminAuth, async ( req, res ) => {
+  console.log( `productRoutes.js - /admin-delete/:id: Request to delete product ${ req.params.id } by admin.` );
+  try {
+    const productId = req.params.id;
+    const deletedProduct = await Product.findByIdAndDelete( productId );
+    if ( !deletedProduct ) { return res.status( 404 ).json( { message: 'Product not found.' } ); }
+    console.log( `productRoutes.js - /admin-delete/:id: Product ${ productId } permanently deleted.` );
+    res.status( 200 ).json( { message: 'Product permanently deleted by admin.' } );
+  } catch ( error ) {
+    console.error( "productRoutes.js - /admin-delete: Error deleting product by admin:", error );
+    res.status( 500 ).json( { message: 'Server error deleting product', error: error.message } );
+  }
+} );
+
+app.patch( '/api/products/:id/upvote', verifyToken, async ( req, res ) => {
+  const productId = req.params.id;
+  const userUid = req.decoded.uid;
+
+  try {
+    const product = await Product.findById( productId );
+    if ( !product ) { return res.status( 404 ).json( { message: 'Product not found.' } ); }
+
+    if ( product.owner.id === userUid ) {
+      return res.status( 403 ).json( { message: 'Forbidden: You cannot upvote your own product.' } );
+    }
+
+    // Toggle upvote logic
+    if ( product.upvotedBy.includes( userUid ) ) {
+      product.upvotes -= 1;
+      product.upvotedBy = product.upvotedBy.filter( uid => uid !== userUid );
+      await product.save();
+      return res.status( 200 ).json( { message: 'Product downvoted successfully', upvotes: product.upvotes } );
+    } else {
+      product.upvotes += 1;
+      product.upvotedBy.push( userUid );
+      await product.save();
+      return res.status( 200 ).json( { message: 'Product upvoted successfully', upvotes: product.upvotes } );
+    }
+  } catch ( error ) {
+    console.error( "productRoutes.js - /:id/upvote: Error upvoting product:", error );
+    res.status( 500 ).json( { message: 'Server error upvoting product', error: error.message } );
+  }
+} );
+
+
 
 
 app.get( '/', ( req, res ) => {
