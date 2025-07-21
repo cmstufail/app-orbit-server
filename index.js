@@ -801,6 +801,136 @@ app.patch( '/api/users/update-membership/:email', verifyToken, async ( req, res 
 
 
 
+// --- Admin Statistics Route ---
+
+app.get( '/api/admin/stats', adminAuth, async ( req, res ) => {
+  console.log( "Backend /api/admin/stats: Request received for admin statistics." );
+  console.log( "Backend /api/admin/stats: req.decoded from JWT:", req.decoded );
+
+  try {
+    const totalProducts = await Product.countDocuments( {} );
+    const acceptedProducts = await Product.countDocuments( { status: 'accepted' } );
+    const pendingProducts = await Product.countDocuments( { status: 'pending' } );
+
+    const totalUsers = await User.countDocuments( {} );
+    const totalReviews = await Review.countDocuments( {} );
+
+    const stats = {
+      totalProducts,
+      acceptedProducts,
+      pendingProducts,
+      totalUsers,
+      totalReviews
+    };
+    console.log( "Backend /api/admin/stats: Returning stats:", stats );
+    res.status( 200 ).json( stats );
+  } catch ( err ) {
+    console.error( 'Backend /api/admin/stats: Error in catch block:', err );
+    res.status( 500 ).json( { message: 'Server error while fetching statistics.', error: err.message } );
+  }
+} );
+
+
+// --- Coupon Routes ---
+app.post( '/api/coupons', adminAuth, async ( req, res ) => {
+  console.log( "couponRoutes.js - POST /: Admin requested to add new coupon." );
+  try {
+    const { couponCode, discountAmount, expiryDate, couponDescription } = req.body;
+    if ( !couponCode || !discountAmount || !expiryDate || !couponDescription ) {
+      return res.status( 400 ).json( { message: 'All fields are required.' } );
+    }
+    if ( isNaN( discountAmount ) || discountAmount < 0 ) {
+      return res.status( 400 ).json( { message: 'Discount amount must be a non-negative number.' } );
+    }
+    if ( new Date( expiryDate ) <= new Date() ) {
+      return res.status( 400 ).json( { message: 'Expiry date must be in the future.' } );
+    }
+
+    const newCoupon = new Coupon( { couponCode, discountAmount, expiryDate, couponDescription } );
+    const savedCoupon = await newCoupon.save();
+    console.log( "couponRoutes.js - POST /: Coupon added successfully:", savedCoupon.couponCode );
+    res.status( 201 ).json( { message: 'Coupon added successfully', coupon: savedCoupon } );
+  } catch ( error ) {
+    if ( error.code === 11000 ) { return res.status( 409 ).json( { message: 'Coupon code already exists.' } ); }
+    console.error( "couponRoutes.js - POST /: Error adding coupon:", error );
+    res.status( 500 ).json( { message: 'Server error adding coupon', error: error.message } );
+  }
+} );
+
+app.get( '/api/coupons', adminAuth, async ( req, res ) => {
+  console.log( "couponRoutes.js - GET /: Admin requested all coupons." );
+  try {
+    const coupons = await Coupon.find( {} ).sort( { createdAt: -1 } );
+    res.status( 200 ).json( coupons );
+  } catch ( error ) {
+    console.error( "couponRoutes.js - GET /: Error fetching all coupons:", error );
+    res.status( 500 ).json( { message: 'Server error fetching coupons', error: error.message } );
+  }
+} );
+
+app.get( '/api/coupons/valid', async ( req, res ) => {
+  console.log( "couponRoutes.js - GET /valid: Request for valid coupons." );
+  try {
+    const validCoupons = await Coupon.find( { expiryDate: { $gt: new Date() } } ).sort( { expiryDate: 1 } );
+    res.status( 200 ).json( validCoupons );
+  } catch ( error ) {
+    console.error( "couponRoutes.js - GET /valid: Error fetching valid coupons:", error );
+    res.status( 500 ).json( { message: 'Server error fetching valid coupons', error: error.message } );
+  }
+} );
+
+app.get( '/api/coupons/:code', async ( req, res ) => {
+  const couponCode = req.params.code.toUpperCase();
+  console.log( `couponRoutes.js - GET /:code: Request for coupon code: ${ couponCode }` );
+  try {
+    const coupon = await Coupon.findOne( { couponCode: couponCode } );
+    if ( !coupon ) {
+      return res.status( 404 ).json( { message: 'Coupon not found.' } );
+    }
+    if ( coupon.expiryDate <= new Date() ) {
+      return res.status( 400 ).json( { message: 'Coupon has expired.' } );
+    }
+    res.status( 200 ).json( coupon );
+  } catch ( error ) {
+    console.error( "couponRoutes.js - GET /:code: Error fetching single coupon:", error );
+    res.status( 500 ).json( { message: 'Server error fetching coupon', error: error.message } );
+  }
+} );
+
+app.patch( '/api/coupons/:id', adminAuth, async ( req, res ) => {
+  console.log( `couponRoutes.js - PATCH /:id: Admin requested to update coupon ${ req.params.id }.` );
+  try {
+    const { id } = req.params;
+    const updateData = req.body;
+    if ( updateData.expiryDate && new Date( updateData.expiryDate ) <= new Date() ) {
+      return res.status( 400 ).json( { message: 'Expiry date must be in the future.' } );
+    }
+    const updatedCoupon = await Coupon.findByIdAndUpdate( id, updateData, { new: true, runValidators: true } );
+    if ( !updatedCoupon ) { return res.status( 404 ).json( { message: 'Coupon not found.' } ); }
+    console.log( `couponRoutes.js - PATCH /:id: Coupon ${ updatedCoupon.couponCode } updated.` );
+    res.status( 200 ).json( { message: 'Coupon updated successfully', coupon: updatedCoupon } );
+  } catch ( error ) {
+    if ( error.code === 11000 ) { return res.status( 409 ).json( { message: 'Coupon code already exists.' } ); }
+    console.error( "couponRoutes.js - PATCH /:id: Error updating coupon:", error );
+    res.status( 500 ).json( { message: 'Server error updating coupon', error: error.message } );
+  }
+} );
+
+app.delete( '/api/coupons/:id', adminAuth, async ( req, res ) => {
+  console.log( `couponRoutes.js - DELETE /:id: Admin requested to delete coupon ${ req.params.id }.` );
+  try {
+    const { id } = req.params;
+    const deletedCoupon = await Coupon.findByIdAndDelete( id );
+    if ( !deletedCoupon ) { return res.status( 404 ).json( { message: 'Coupon not found.' } ); }
+    console.log( `couponRoutes.js - DELETE /:id: Coupon ${ deletedCoupon.couponCode } deleted.` );
+    res.status( 200 ).json( { message: 'Coupon deleted successfully', coupon: deletedCoupon } );
+  } catch ( error ) {
+    console.error( "couponRoutes.js - DELETE /:id: Error deleting coupon:", error );
+    res.status( 500 ).json( { message: 'Server error deleting coupon', error: error.message } );
+  }
+} );
+
+
 
 
 app.get( '/', ( req, res ) => {
