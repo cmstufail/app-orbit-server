@@ -633,6 +633,174 @@ app.patch( '/api/products/:id/upvote', verifyToken, async ( req, res ) => {
 } );
 
 
+// -- User Routes--
+
+app.post( '/api/users', async ( req, res ) => {
+  const { uid, email, name, photo } = req.body;
+  console.log( "userRoutes.js - POST /: Incoming user data:", { uid, email, name, photo } );
+  if ( !uid || !email ) { return res.status( 400 ).json( { message: 'UID and email are required to create/update user.' } ); }
+  try {
+    let user = await User.findOne( { uid: uid } );
+    console.log( "userRoutes.js - POST /: User found in DB (before update/create):", user ? user.uid : 'New User' );
+    if ( user ) {
+      user.name = name || user.name; user.photoURL = photo || user.photoURL;
+      await user.save();
+      console.log( "userRoutes.js - POST /: User updated successfully:", user.uid );
+      return res.status( 200 ).json( { message: 'User updated successfully', user } );
+    } else {
+      user = new User( {
+        uid: uid, email: email, name: name || 'Anonymous User',
+        photoURL: photo || 'https://i.ibb.co/L936N1j/male-avatar-profile-picture-vector.jpg', role: 'user', membershipStatus: 'none'
+      } );
+      await user.save();
+      console.log( "userRoutes.js - POST /: New user created successfully:", user.uid );
+      return res.status( 201 ).json( { message: 'New user created successfully', user } );
+    }
+  } catch ( error ) {
+    console.error( "userRoutes.js - POST /: Error creating/updating user in MongoDB:", error );
+    if ( error.code === 11000 ) { return res.status( 409 ).json( { message: 'User with this UID or email already exists.' } ); }
+    res.status( 500 ).json( { message: 'Internal server error during user sync', error: error.message } );
+  }
+} );
+
+app.get( '/api/users/role/:email', verifyToken, async ( req, res ) => {
+  const email = req.params.email;
+  console.log( `userRoutes.js - /role/:email: Received request for email: ${ email }` );
+  console.log( `userRoutes.js - /role/:email: Decoded JWT email: ${ req.decoded?.email }, UID: ${ req.decoded?.uid }` );
+  if ( !req.decoded || req.decoded.email !== email ) {
+    console.warn( `userRoutes.js - /role/:email: Forbidden access. Decoded: ${ req.decoded?.email }, Requested: ${ email }. Blocking.` );
+    return res.status( 403 ).send( { message: 'Forbidden access: Cannot query role for other users' } );
+  }
+  try {
+    const user = await User.findOne( { email: email } );
+    console.log( `userRoutes.js - /role/:email: User found in DB:`, user ? user.uid : 'None' );
+    if ( !user ) { return res.status( 404 ).send( { role: 'user', message: 'User not found in database, defaulting to user role.' } ); }
+    const userRole = user.role.trim();
+    console.log( `userRoutes.js - /role/:email: Retrieved role from DB (raw): '${ user.role }'` );
+    console.log( `userRoutes.js - /role/:email: Trimmed role: '${ userRole }'` );
+    console.log( `userRoutes.js - /role/:email: Returning role: '${ userRole }' for user ${ email }.` );
+    res.status( 200 ).send( { role: userRole } );
+  } catch ( error ) {
+    console.error( "userRoutes.js - /role/:email: Error fetching user role:", error );
+    res.status( 500 ).json( { message: 'Server error fetching user role', error: error.message } );
+  }
+} );
+
+app.get( '/api/users/all-users', adminAuth, async ( req, res ) => {
+  console.log( "userRoutes.js - /all-users: Admin requested all users." );
+  try {
+    const users = await User.find( {} ).sort( { createdAt: -1 } );
+    res.status( 200 ).json( users );
+  } catch ( error ) {
+    console.error( "userRoutes.js - /all-users: Error fetching all users:", error );
+    res.status( 500 ).json( { message: 'Server error fetching all users', error: error.message } );
+  }
+} );
+
+app.get( '/api/users/profile/:email', verifyToken, async ( req, res ) => {
+  const email = req.params.email;
+  console.log( `userRoutes.js - /profile/:email: Request for profile of ${ email }` );
+  if ( !req.decoded || req.decoded.email !== email ) {
+    console.warn( `userRoutes.js - /profile/:email: Forbidden access. Decoded: ${ req.decoded?.email }, Requested: ${ email }` );
+    return res.status( 403 ).send( { message: 'Forbidden access: Cannot view other users\' profiles' } );
+  }
+  try {
+    const user = await User.findOne( { email: email } );
+    console.log( `userRoutes.js - /profile/:email: User found in DB (for profile):`, user ? user.uid : 'None' );
+    if ( !user ) { return res.status( 404 ).send( { message: 'User profile not found.' } ); }
+    res.status( 200 ).json( user );
+  } catch ( error ) {
+    console.error( "userRoutes.js - /profile/:email: Error fetching user profile:", error );
+    res.status( 500 ).json( { message: 'Server error fetching user profile', error: error.message } );
+  }
+} );
+
+app.patch( '/api/users/profile/:email', verifyToken, async ( req, res ) => {
+  const email = req.params.email;
+  const updateData = req.body;
+  console.log( `userRoutes.js - /profile/:email (PATCH): Update request for ${ email }, data:`, updateData );
+  if ( !req.decoded || req.decoded.email !== email ) {
+    console.warn( `userRoutes.js - /profile/:email (PATCH): Forbidden access. Decoded: ${ req.decoded?.email }, Requested: ${ email }` );
+    return res.status( 403 ).send( { message: 'Forbidden access: Cannot update other users\' profiles' } );
+  }
+  try {
+    delete updateData.role; delete updateData.membershipStatus; delete updateData.membershipExpiry; delete updateData.uid;
+    const updatedUser = await User.findOneAndUpdate(
+      { email: email }, { $set: updateData }, { new: true, runValidators: true }
+    );
+    if ( !updatedUser ) { return res.status( 404 ).json( { message: 'User not found.' } ); }
+    console.log( `userRoutes.js - /profile/:email (PATCH): Profile updated for ${ email }.` );
+    res.status( 200 ).json( { message: 'Profile updated successfully', user: updatedUser } );
+  } catch ( error ) {
+    console.error( "userRoutes.js - /profile/:email (PATCH): Error updating user profile:", error );
+    res.status( 500 ).json( { message: 'Server error updating profile', error: error.message } );
+  }
+} );
+
+app.patch( '/api/users/make-moderator/:id', adminAuth, async ( req, res ) => {
+  console.log( `userRoutes.js - /make-moderator/:id: Request to make user ${ req.params.id } moderator.` );
+  try {
+    const userId = req.params.id;
+    const updatedUser = await User.findByIdAndUpdate(
+      userId, { $set: { role: 'moderator' } }, { new: true }
+    );
+    if ( !updatedUser ) { return res.status( 404 ).send( { message: 'User not found.' } ); }
+    console.log( `userRoutes.js - /make-moderator/:id: User ${ updatedUser.email } is now a Moderator.` );
+    res.status( 200 ).json( { message: `${ updatedUser.name } is now a Moderator.`, user: updatedUser } );
+  } catch ( error ) {
+    console.error( "userRoutes.js - /make-moderator/:id: Error making user moderator:", error );
+    res.status( 500 ).json( { message: 'Server error making user moderator', error: error.message } );
+  }
+} );
+
+app.patch( '/api/users/make-admin/:id', adminAuth, async ( req, res ) => {
+  console.log( `userRoutes.js - /make-admin/:id: Request to make user ${ req.params.id } admin.` );
+  try {
+    const userId = req.params.id;
+    const updatedUser = await User.findByIdAndUpdate(
+      userId, { $set: { role: 'admin' } }, { new: true }
+    );
+    if ( !updatedUser ) { return res.status( 404 ).send( { message: 'User not found.' } ); }
+    console.log( `userRoutes.js - /make-admin/:id: User ${ updatedUser.email } is now an Admin.` );
+    res.status( 200 ).json( { message: `${ updatedUser.name } is now an Admin.`, user: updatedUser } );
+  } catch ( error ) {
+    console.error( "userRoutes.js - /make-admin/:id: Error making user admin:", error );
+    res.status( 500 ).json( { message: 'Server error making user admin', error: error.message } );
+  }
+} );
+
+app.patch( '/api/users/update-membership/:email', verifyToken, async ( req, res ) => {
+  const email = req.params.email;
+  const { status, expiry } = req.body;
+  console.log( `userRoutes.js - /update-membership/:email: Request to update membership for ${ email } to ${ status }.` );
+
+  if ( req.decoded.email !== email ) {
+    console.warn( `userRoutes.js - /update-membership/:email: Forbidden access. Decoded: ${ req.decoded?.email }, Requested: ${ email }` );
+    return res.status( 403 ).send( { message: 'Forbidden: Cannot update other users\' membership' } );
+  }
+
+  if ( !status ) { return res.status( 400 ).json( { message: 'Membership status is required.' } ); }
+
+  try {
+    const updateData = { membershipStatus: status };
+    if ( expiry ) { updateData.membershipExpiry = new Date( expiry ); }
+
+    const updatedUser = await User.findOneAndUpdate(
+      { email: email }, { $set: updateData }, { new: true, runValidators: true }
+    );
+
+    if ( !updatedUser ) { return res.status( 404 ).json( { message: 'User not found.' } ); }
+    console.log( `userRoutes.js - /update-membership/:email: Membership updated for ${ email }.` );
+    res.status( 200 ).json( { message: 'User membership updated successfully', user: updatedUser } );
+
+  } catch ( error ) {
+    console.error( "userRoutes.js - /update-membership/:email: Error updating user membership:", error );
+    res.status( 500 ).json( { message: 'Server error updating user membership', error: error.message } );
+  }
+} );
+
+
+
 
 
 app.get( '/', ( req, res ) => {
