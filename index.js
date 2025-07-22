@@ -12,7 +12,8 @@ const userSchema = new mongoose.Schema( {
   uid: { type: String, required: true, unique: true, trim: true },
   email: { type: String, required: true, unique: true, trim: true, lowercase: true },
   name: { type: String, required: true, trim: true },
-  photoURL: { type: String, default: 'https://i.ibb.co/L936N1j/male-avatar-profile-picture-vector.jpg' },
+  photoURL: { type: String, default: 'https://i.ibb.co/1JthzCwR/character-default-avatar.png' },
+
   role: { type: String, enum: [ 'user', 'moderator', 'admin' ], default: 'user', required: true },
   membershipStatus: { type: String, enum: [ 'none', 'subscribed', 'premium' ], default: 'none', required: true },
   membershipExpiry: { type: Date, default: null },
@@ -216,7 +217,7 @@ app.post( '/api/auth/jwt', async ( req, res ) => {
       console.log( `authRoute.js - /jwt: Creating new user in DB: ${ userEmail }` );
       user = new User( {
         uid: firebaseUid, email: userEmail, name: userName || 'Anonymous User',
-        photoURL: userPhoto || 'https://i.ibb.co/L936N1j/male-avatar-profile-picture-vector.jpg',
+        photoURL: userPhoto || 'https://i.ibb.co/1JthzCwR/character-default-avatar.png',
         role: 'user',
         membershipStatus: 'none'
       } );
@@ -232,7 +233,9 @@ app.post( '/api/auth/jwt', async ( req, res ) => {
       email: user.email,
       uid: user.uid,
       role: user.role,
-      membershipStatus: user.membershipStatus
+      membershipStatus: user.membershipStatus,
+      name: user.name,
+      photoURO: user.photoURL
     };
     const customToken = jwt.sign( customJwtPayload, process.env.JWT_SECRET, { expiresIn: '7d' } );
 
@@ -376,8 +379,8 @@ app.get( '/api/reviews/product/:productId', async ( req, res ) => {
 app.post( '/api/reviews', verifyToken, async ( req, res ) => {
   const { productId, rating, reviewDescription } = req.body;
   const reviewerEmail = req.decoded.email;
-  const reviewerName = req.decoded.name;
-  const reviewerImage = req.decoded.photoURL;
+  const reviewerName = req.decoded.name || req.decoded.email || 'Anonymous Reviewer';
+  const reviewerImage = req.decoded.photoURL || 'https://i.ibb.co/L936N1j/male-avatar-profile-picture-vector.jpg';;
 
   // Basic validation
   if ( !productId || !rating || !reviewDescription ) {
@@ -425,8 +428,7 @@ app.post( '/api/reviews', verifyToken, async ( req, res ) => {
 } );
 
 
-
-// --- Moderator Specific Routes
+// --- 4. Moderator Specific Routes
 
 app.get( '/api/products/review-queue', moderatorAuth, async ( req, res ) => {
   console.log( "productRoutes.js - /review-queue: Attempting to fetch products for review queue." );
@@ -502,6 +504,7 @@ app.get( '/api/products/:id', async ( req, res ) => {
   }
 } );
 
+// -- Moderator Specific Routes --
 
 app.get( '/api/products/review-queue', moderatorAuth, async ( req, res ) => {
   console.log( "productRoutes.js - /review-queue: Attempting to fetch products for review queue." );
@@ -582,9 +585,6 @@ app.patch( '/api/products/:id/reject', moderatorAuth, async ( req, res ) => {
     res.status( 500 ).json( { message: 'Server error rejecting product', error: error.message } );
   }
 } );
-
-
-
 
 // --- Admin Only Product Actions ---
 
