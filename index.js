@@ -19,7 +19,6 @@ const userSchema = new mongoose.Schema( {
   membershipExpiry: { type: Date, default: null },
 }, { timestamps: true } );
 const User = mongoose.model( 'User', userSchema );
-console.log( "User Model loaded." );
 
 // -- Product Model --
 const productSchema = new mongoose.Schema( {
@@ -43,7 +42,6 @@ const productSchema = new mongoose.Schema( {
   averageRating: { type: Number, default: 0 },
 }, { timestamps: true } );
 const Product = mongoose.model( 'Product', productSchema );
-console.log( "Product Model loaded." );
 
 //  -- Review Model --
 const reviewSchema = new mongoose.Schema( {
@@ -55,7 +53,6 @@ const reviewSchema = new mongoose.Schema( {
   reviewDescription: { type: String, required: true, trim: true },
 }, { timestamps: true } );
 const Review = mongoose.model( 'Review', reviewSchema );
-console.log( "Review Model loaded." );
 
 // -- Coupon Model --
 const couponSchema = new mongoose.Schema( {
@@ -66,7 +63,6 @@ const couponSchema = new mongoose.Schema( {
 }, { timestamps: true } );
 couponSchema.methods.isValid = function () { return this.expiryDate > new Date(); };
 const Coupon = mongoose.model( 'Coupon', couponSchema );
-console.log( "Coupon Model loaded." );
 
 // -- Payment Model--
 const paymentSchema = new mongoose.Schema( {
@@ -85,7 +81,6 @@ const paymentSchema = new mongoose.Schema( {
   status: { type: String, enum: [ 'pending', 'succeeded', 'failed', 'refunded' ], default: 'pending' },
 }, { timestamps: true } );
 const Payment = mongoose.model( 'Payment', paymentSchema );
-console.log( "Payment Model loaded." );
 
 
 // -- Middleware Functions --
@@ -106,15 +101,12 @@ const verifyToken = async ( req, res, next ) => {
       return res.status( 401 ).send( { message: 'Unauthorized access: Invalid token' } );
     }
     req.decoded = decoded;
-    console.log( "verifyToken: Token verified. Decoded Payload:", { uid: decoded.uid, email: decoded.email, role: decoded.role } );
     next();
   } );
 };
-console.log( "verifyToken middleware loaded." );
 
 // Middleware: verifyUser
 const verifyUser = async ( req, res, next ) => {
-  console.log( "--- verifyUser Middleware Started ---" );
   if ( !req.decoded || !req.decoded.email || !req.decoded.uid || !req.decoded.role ) {
     console.error( "verifyUser: req.decoded is incomplete or missing. Blocking." );
     return res.status( 401 ).send( { message: 'Unauthorized access: Incomplete JWT payload' } );
@@ -122,19 +114,13 @@ const verifyUser = async ( req, res, next ) => {
   const email = req.decoded.email;
   const uid = req.decoded.uid;
   const role = req.decoded.role;
-  console.log( "verifyUser: Decoded email from JWT:", email );
-  console.log( "verifyUser: Decoded UID from JWT:", uid );
-  console.log( "verifyUser: Decoded Role from JWT:", role );
 
   if ( role !== 'user' ) {
     console.warn( `verifyUser: Blocking user ${ email } (UID: ${ uid }) with role '${ role }' because role is not 'user'.` );
     return res.status( 403 ).send( { message: 'Forbidden access: Not a normal user' } );
   }
-  console.log( `verifyUser: User ${ email } (Role: ${ role }, UID: ${ uid }) is authorized.` );
-  console.log( "--- verifyUser Middleware Passed ---" );
   next();
 };
-console.log( "verifyUser middleware loaded." );
 
 // Middleware: verifyModerator
 const verifyModerator = async ( req, res, next ) => {
@@ -145,7 +131,6 @@ const verifyModerator = async ( req, res, next ) => {
   }
   next();
 };
-console.log( "verifyModerator middleware loaded." );
 
 // Middleware: verifyAdmin
 const verifyAdmin = async ( req, res, next ) => {
@@ -156,7 +141,6 @@ const verifyAdmin = async ( req, res, next ) => {
   }
   next();
 };
-console.log( "verifyAdmin middleware loaded." );
 
 
 // Middleware chains for roles)
@@ -214,7 +198,6 @@ app.post( '/api/auth/jwt', async ( req, res ) => {
     if ( !user ) { user = await User.findOne( { email: userEmail } ); }
 
     if ( !user ) {
-      console.log( `authRoute.js - /jwt: Creating new user in DB: ${ userEmail }` );
       user = new User( {
         uid: firebaseUid, email: userEmail, name: userName || 'Anonymous User',
         photoURL: userPhoto || 'https://i.ibb.co/1JthzCwR/character-default-avatar.png',
@@ -223,7 +206,6 @@ app.post( '/api/auth/jwt', async ( req, res ) => {
       } );
       await user.save();
     } else {
-      console.log( `authRoute.js - /jwt: User found in DB (${ userEmail }). Updating profile.` );
       user.name = userName || user.name;
       user.photoURL = userPhoto || user.photoURL;
       await user.save();
@@ -278,12 +260,10 @@ app.get( '/api/products', async ( req, res ) => {
 
 // Specific GET routes
 app.get( '/api/products/featured', async ( req, res ) => {
-  console.log( "productRoutes.js - /featured: Attempting to fetch products with query: { isFeatured: true, status: 'accepted' }" );
+
   try {
     const featuredProducts = await Product.find( { isFeatured: true, status: 'accepted' } )
       .sort( { createdAt: -1 } ).limit( 4 );
-    console.log( "productRoutes.js - /featured: Featured Products Query Result:", featuredProducts );
-    console.log( "productRoutes.js - /featured: Featured Products Count:", featuredProducts.length );
     res.status( 200 ).json( featuredProducts );
   } catch ( error ) {
     console.error( "productRoutes.js - /featured: Error fetching featured products:", error );
@@ -305,9 +285,11 @@ app.get( '/api/products/trending', async ( req, res ) => {
 
 // Specific POST/PATCH/DELETE routes
 app.post( '/api/products/add-product', verifyToken, verifyUser, async ( req, res ) => {
+
   const { name, image, description, tags, upvotes, externalLink, owner } = req.body;
-  console.log( "productRoutes.js - /add-product: Incoming req.body:", req.body );
+
   if ( !req.decoded || req.decoded.uid !== owner.id ) { return res.status( 403 ).json( { message: 'Forbidden: Owner ID mismatch with authenticated user.' } ); }
+
   try {
     const user = await User.findOne( { uid: req.decoded.uid } );
     if ( !user ) { return res.status( 404 ).json( { message: 'User not found in database.' } ); }
@@ -316,7 +298,6 @@ app.post( '/api/products/add-product', verifyToken, verifyUser, async ( req, res
       if ( userProductCount >= 1 ) { return res.status( 403 ).json( { message: 'As a non-subscriber, you can only add 1 product. Please subscribe for unlimited additions.' } ); }
     }
     const newProduct = new Product( { name, image, description, tags: tags || [], upvotes: upvotes || 0, owner: { id: owner.id, name: owner.name, email: owner.email }, status: 'pending', isFeatured: false, isReported: false, reportCount: 0, upvotedBy: [] } );
-    console.log( "productRoutes.js - /add-product: Product object before saving:", newProduct );
     const savedProduct = await newProduct.save();
     res.status( 201 ).json( { message: 'Product added successfully for review!', product: savedProduct } );
   } catch ( error ) {
@@ -360,14 +341,12 @@ app.post( '/api/products/:id/report', verifyToken, async ( req, res ) => {
 // Get reviews for a specific product
 app.get( '/api/reviews/product/:productId', async ( req, res ) => {
   const productId = req.params.productId;
-  console.log( `Backend /api/reviews/product/:productId: Request for reviews of product ID: ${ productId }` );
   try {
     if ( !mongoose.Types.ObjectId.isValid( productId ) ) {
       console.warn( `Backend /api/reviews/product/:productId: Invalid Product ID format: ${ productId }` );
       return res.status( 400 ).json( { message: 'Invalid Product ID format.' } );
     }
     const reviews = await Review.find( { productId: productId } ).sort( { createdAt: -1 } );
-    console.log( `Backend /api/reviews/product/:productId: Returning ${ reviews.length } reviews.` );
     res.status( 200 ).json( reviews );
   } catch ( error ) {
     console.error( "Backend /api/reviews/product/:productId: Error fetching reviews:", error );
@@ -431,7 +410,7 @@ app.post( '/api/reviews', verifyToken, async ( req, res ) => {
 // --- 4. Moderator Specific Routes
 
 app.get( '/api/products/review-queue', moderatorAuth, async ( req, res ) => {
-  console.log( "productRoutes.js - /review-queue: Attempting to fetch products for review queue." );
+
   try {
     const productsToReview = await Product.find( { status: 'pending' } ).sort( { createdAt: 1 } );
     res.status( 200 ).json( productsToReview );
@@ -442,10 +421,9 @@ app.get( '/api/products/review-queue', moderatorAuth, async ( req, res ) => {
 } );
 
 app.get( '/api/products/reported', moderatorAuth, async ( req, res ) => {
-  console.log( "productRoutes.js - /reported: Attempting to fetch reported products." );
+
   try {
     const reportedProducts = await Product.find( { isReported: true } ).sort( { reportCount: -1, createdAt: -1 } );
-    console.log( "productRoutes.js - /reported: Reported Products Query Result:", reportedProducts );
     res.status( 200 ).json( reportedProducts );
   } catch ( error ) {
     console.error( "productRoutes.js - /reported: Error fetching reported products:", error );
@@ -454,7 +432,7 @@ app.get( '/api/products/reported', moderatorAuth, async ( req, res ) => {
 } );
 
 app.patch( '/api/products/:id/mark-featured', moderatorAuth, async ( req, res ) => {
-  console.log( `productRoutes.js - /:id/mark-featured: Request to mark product ${ req.params.id } as featured.` );
+
   try {
     const productId = req.params.id;
     const updatedProduct = await Product.findByIdAndUpdate( productId, { $set: { isFeatured: true } }, { new: true } );
@@ -467,7 +445,7 @@ app.patch( '/api/products/:id/mark-featured', moderatorAuth, async ( req, res ) 
 } );
 
 app.patch( '/api/products/:id/accept', moderatorAuth, async ( req, res ) => {
-  console.log( `productRoutes.js - /:id/accept: Request to accept product ${ req.params.id }.` );
+
   try {
     const productId = req.params.id;
     const updatedProduct = await Product.findByIdAndUpdate( productId, { $set: { status: 'accepted' } }, { new: true } );
@@ -480,7 +458,7 @@ app.patch( '/api/products/:id/accept', moderatorAuth, async ( req, res ) => {
 } );
 
 app.patch( '/api/products/:id/reject', moderatorAuth, async ( req, res ) => {
-  console.log( `productRoutes.js - /:id/reject: Request to reject product ${ req.params.id }.` );
+
   try {
     const productId = req.params.id;
     const updatedProduct = await Product.findByIdAndUpdate( productId, { $set: { status: 'rejected' } }, { new: true } );
@@ -507,11 +485,9 @@ app.get( '/api/products/:id', async ( req, res ) => {
 // -- Moderator Specific Routes --
 
 app.get( '/api/products/review-queue', moderatorAuth, async ( req, res ) => {
-  console.log( "productRoutes.js - /review-queue: Attempting to fetch products for review queue." );
+
   try {
     const productsToReview = await Product.find( { status: 'pending' } ).sort( { createdAt: 1 } );
-    console.log( "productRoutes.js - /review-queue: Review Queue Query Result:", productsToReview );
-    console.log( "productRoutes.js - /review-queue: Review Queue Count:", productsToReview.length );
     res.status( 200 ).json( productsToReview );
   } catch ( error ) {
     console.error( "productRoutes.js - /review-queue: Error fetching products for review queue:", error );
@@ -520,11 +496,9 @@ app.get( '/api/products/review-queue', moderatorAuth, async ( req, res ) => {
 } );
 
 app.get( '/api/products/reported', moderatorAuth, async ( req, res ) => {
-  console.log( "productRoutes.js - /reported: Attempting to fetch reported products." );
+
   try {
     const reportedProducts = await Product.find( { isReported: true } ).sort( { reportCount: -1, createdAt: -1 } );
-    console.log( "productRoutes.js - /reported: Reported Products Query Result:", reportedProducts );
-    console.log( "productRoutes.js - /reported: Reported Products Count:", reportedProducts.length );
     res.status( 200 ).json( reportedProducts );
   } catch ( error ) {
     console.error( "productRoutes.js - /reported: Error fetching reported products:", error );
@@ -533,7 +507,6 @@ app.get( '/api/products/reported', moderatorAuth, async ( req, res ) => {
 } );
 
 app.patch( '/api/products/:id/mark-featured', moderatorAuth, async ( req, res ) => {
-  console.log( `productRoutes.js - /:id/mark-featured: Request to mark product ${ req.params.id } as featured.` );
   try {
     const productId = req.params.id;
     const updatedProduct = await Product.findByIdAndUpdate(
@@ -542,7 +515,6 @@ app.patch( '/api/products/:id/mark-featured', moderatorAuth, async ( req, res ) 
       { new: true }
     );
     if ( !updatedProduct ) { return res.status( 404 ).send( { message: 'Product not found.' } ); }
-    console.log( `productRoutes.js - /:id/mark-featured: Product ${ productId } marked as featured.` );
     res.status( 200 ).json( { message: 'Product marked as featured', product: updatedProduct } );
   } catch ( error ) {
     console.error( "productRoutes.js - /:id/mark-featured: Error marking product as featured:", error );
@@ -551,7 +523,7 @@ app.patch( '/api/products/:id/mark-featured', moderatorAuth, async ( req, res ) 
 } );
 
 app.patch( '/api/products/:id/accept', moderatorAuth, async ( req, res ) => {
-  console.log( `productRoutes.js - /:id/accept: Request to accept product ${ req.params.id }.` );
+
   try {
     const productId = req.params.id;
     const updatedProduct = await Product.findByIdAndUpdate(
@@ -560,7 +532,6 @@ app.patch( '/api/products/:id/accept', moderatorAuth, async ( req, res ) => {
       { new: true }
     );
     if ( !updatedProduct ) { return res.status( 404 ).send( { message: 'Product not found.' } ); }
-    console.log( `productRoutes.js - /:id/accept: Product ${ productId } status set to accepted.` );
     res.status( 200 ).json( { message: 'Product status changed to accepted', product: updatedProduct } );
   } catch ( error ) {
     console.error( "productRoutes.js - /:id/accept: Error accepting product:", error );
@@ -569,7 +540,6 @@ app.patch( '/api/products/:id/accept', moderatorAuth, async ( req, res ) => {
 } );
 
 app.patch( '/api/products/:id/reject', moderatorAuth, async ( req, res ) => {
-  console.log( `productRoutes.js - /:id/reject: Request to reject product ${ req.params.id }.` );
   try {
     const productId = req.params.id;
     const updatedProduct = await Product.findByIdAndUpdate(
@@ -578,7 +548,6 @@ app.patch( '/api/products/:id/reject', moderatorAuth, async ( req, res ) => {
       { new: true }
     );
     if ( !updatedProduct ) { return res.status( 404 ).send( { message: 'Product not found.' } ); }
-    console.log( `productRoutes.js - /:id/reject: Product ${ productId } status set to rejected.` );
     res.status( 200 ).json( { message: 'Product status changed to rejected', product: updatedProduct } );
   } catch ( error ) {
     console.error( "productRoutes.js - /:id/reject: Error rejecting product:", error );
@@ -589,12 +558,10 @@ app.patch( '/api/products/:id/reject', moderatorAuth, async ( req, res ) => {
 // --- Admin Only Product Actions ---
 
 app.delete( '/api/products/admin-delete/:id', adminAuth, async ( req, res ) => {
-  console.log( `productRoutes.js - /admin-delete/:id: Request to delete product ${ req.params.id } by admin.` );
   try {
     const productId = req.params.id;
     const deletedProduct = await Product.findByIdAndDelete( productId );
     if ( !deletedProduct ) { return res.status( 404 ).json( { message: 'Product not found.' } ); }
-    console.log( `productRoutes.js - /admin-delete/:id: Product ${ productId } permanently deleted.` );
     res.status( 200 ).json( { message: 'Product permanently deleted by admin.' } );
   } catch ( error ) {
     console.error( "productRoutes.js - /admin-delete: Error deleting product by admin:", error );
@@ -637,15 +604,12 @@ app.patch( '/api/products/:id/upvote', verifyToken, async ( req, res ) => {
 
 app.post( '/api/users', async ( req, res ) => {
   const { uid, email, name, photo } = req.body;
-  console.log( "userRoutes.js - POST /: Incoming user data:", { uid, email, name, photo } );
   if ( !uid || !email ) { return res.status( 400 ).json( { message: 'UID and email are required to create/update user.' } ); }
   try {
     let user = await User.findOne( { uid: uid } );
-    console.log( "userRoutes.js - POST /: User found in DB (before update/create):", user ? user.uid : 'New User' );
     if ( user ) {
       user.name = name || user.name; user.photoURL = photo || user.photoURL;
       await user.save();
-      console.log( "userRoutes.js - POST /: User updated successfully:", user.uid );
       return res.status( 200 ).json( { message: 'User updated successfully', user } );
     } else {
       user = new User( {
@@ -653,7 +617,6 @@ app.post( '/api/users', async ( req, res ) => {
         photoURL: photo || 'https://i.ibb.co/L936N1j/male-avatar-profile-picture-vector.jpg', role: 'user', membershipStatus: 'none'
       } );
       await user.save();
-      console.log( "userRoutes.js - POST /: New user created successfully:", user.uid );
       return res.status( 201 ).json( { message: 'New user created successfully', user } );
     }
   } catch ( error ) {
@@ -665,20 +628,15 @@ app.post( '/api/users', async ( req, res ) => {
 
 app.get( '/api/users/role/:email', verifyToken, async ( req, res ) => {
   const email = req.params.email;
-  console.log( `userRoutes.js - /role/:email: Received request for email: ${ email }` );
-  console.log( `userRoutes.js - /role/:email: Decoded JWT email: ${ req.decoded?.email }, UID: ${ req.decoded?.uid }` );
+
   if ( !req.decoded || req.decoded.email !== email ) {
     console.warn( `userRoutes.js - /role/:email: Forbidden access. Decoded: ${ req.decoded?.email }, Requested: ${ email }. Blocking.` );
     return res.status( 403 ).send( { message: 'Forbidden access: Cannot query role for other users' } );
   }
   try {
     const user = await User.findOne( { email: email } );
-    console.log( `userRoutes.js - /role/:email: User found in DB:`, user ? user.uid : 'None' );
     if ( !user ) { return res.status( 404 ).send( { role: 'user', message: 'User not found in database, defaulting to user role.' } ); }
     const userRole = user.role.trim();
-    console.log( `userRoutes.js - /role/:email: Retrieved role from DB (raw): '${ user.role }'` );
-    console.log( `userRoutes.js - /role/:email: Trimmed role: '${ userRole }'` );
-    console.log( `userRoutes.js - /role/:email: Returning role: '${ userRole }' for user ${ email }.` );
     res.status( 200 ).send( { role: userRole } );
   } catch ( error ) {
     console.error( "userRoutes.js - /role/:email: Error fetching user role:", error );
@@ -687,7 +645,7 @@ app.get( '/api/users/role/:email', verifyToken, async ( req, res ) => {
 } );
 
 app.get( '/api/users/all-users', adminAuth, async ( req, res ) => {
-  console.log( "userRoutes.js - /all-users: Admin requested all users." );
+
   try {
     const users = await User.find( {} ).sort( { createdAt: -1 } );
     res.status( 200 ).json( users );
@@ -699,14 +657,12 @@ app.get( '/api/users/all-users', adminAuth, async ( req, res ) => {
 
 app.get( '/api/users/profile/:email', verifyToken, async ( req, res ) => {
   const email = req.params.email;
-  console.log( `userRoutes.js - /profile/:email: Request for profile of ${ email }` );
   if ( !req.decoded || req.decoded.email !== email ) {
     console.warn( `userRoutes.js - /profile/:email: Forbidden access. Decoded: ${ req.decoded?.email }, Requested: ${ email }` );
     return res.status( 403 ).send( { message: 'Forbidden access: Cannot view other users\' profiles' } );
   }
   try {
     const user = await User.findOne( { email: email } );
-    console.log( `userRoutes.js - /profile/:email: User found in DB (for profile):`, user ? user.uid : 'None' );
     if ( !user ) { return res.status( 404 ).send( { message: 'User profile not found.' } ); }
     res.status( 200 ).json( user );
   } catch ( error ) {
@@ -718,7 +674,6 @@ app.get( '/api/users/profile/:email', verifyToken, async ( req, res ) => {
 app.patch( '/api/users/profile/:email', verifyToken, async ( req, res ) => {
   const email = req.params.email;
   const updateData = req.body;
-  console.log( `userRoutes.js - /profile/:email (PATCH): Update request for ${ email }, data:`, updateData );
   if ( !req.decoded || req.decoded.email !== email ) {
     console.warn( `userRoutes.js - /profile/:email (PATCH): Forbidden access. Decoded: ${ req.decoded?.email }, Requested: ${ email }` );
     return res.status( 403 ).send( { message: 'Forbidden access: Cannot update other users\' profiles' } );
@@ -729,7 +684,6 @@ app.patch( '/api/users/profile/:email', verifyToken, async ( req, res ) => {
       { email: email }, { $set: updateData }, { new: true, runValidators: true }
     );
     if ( !updatedUser ) { return res.status( 404 ).json( { message: 'User not found.' } ); }
-    console.log( `userRoutes.js - /profile/:email (PATCH): Profile updated for ${ email }.` );
     res.status( 200 ).json( { message: 'Profile updated successfully', user: updatedUser } );
   } catch ( error ) {
     console.error( "userRoutes.js - /profile/:email (PATCH): Error updating user profile:", error );
@@ -738,14 +692,12 @@ app.patch( '/api/users/profile/:email', verifyToken, async ( req, res ) => {
 } );
 
 app.patch( '/api/users/make-moderator/:id', adminAuth, async ( req, res ) => {
-  console.log( `userRoutes.js - /make-moderator/:id: Request to make user ${ req.params.id } moderator.` );
   try {
     const userId = req.params.id;
     const updatedUser = await User.findByIdAndUpdate(
       userId, { $set: { role: 'moderator' } }, { new: true }
     );
     if ( !updatedUser ) { return res.status( 404 ).send( { message: 'User not found.' } ); }
-    console.log( `userRoutes.js - /make-moderator/:id: User ${ updatedUser.email } is now a Moderator.` );
     res.status( 200 ).json( { message: `${ updatedUser.name } is now a Moderator.`, user: updatedUser } );
   } catch ( error ) {
     console.error( "userRoutes.js - /make-moderator/:id: Error making user moderator:", error );
@@ -754,14 +706,12 @@ app.patch( '/api/users/make-moderator/:id', adminAuth, async ( req, res ) => {
 } );
 
 app.patch( '/api/users/make-admin/:id', adminAuth, async ( req, res ) => {
-  console.log( `userRoutes.js - /make-admin/:id: Request to make user ${ req.params.id } admin.` );
   try {
     const userId = req.params.id;
     const updatedUser = await User.findByIdAndUpdate(
       userId, { $set: { role: 'admin' } }, { new: true }
     );
     if ( !updatedUser ) { return res.status( 404 ).send( { message: 'User not found.' } ); }
-    console.log( `userRoutes.js - /make-admin/:id: User ${ updatedUser.email } is now an Admin.` );
     res.status( 200 ).json( { message: `${ updatedUser.name } is now an Admin.`, user: updatedUser } );
   } catch ( error ) {
     console.error( "userRoutes.js - /make-admin/:id: Error making user admin:", error );
@@ -772,7 +722,6 @@ app.patch( '/api/users/make-admin/:id', adminAuth, async ( req, res ) => {
 app.patch( '/api/users/update-membership/:email', verifyToken, async ( req, res ) => {
   const email = req.params.email;
   const { status, expiry } = req.body;
-  console.log( `userRoutes.js - /update-membership/:email: Request to update membership for ${ email } to ${ status }.` );
 
   if ( req.decoded.email !== email ) {
     console.warn( `userRoutes.js - /update-membership/:email: Forbidden access. Decoded: ${ req.decoded?.email }, Requested: ${ email }` );
@@ -790,7 +739,6 @@ app.patch( '/api/users/update-membership/:email', verifyToken, async ( req, res 
     );
 
     if ( !updatedUser ) { return res.status( 404 ).json( { message: 'User not found.' } ); }
-    console.log( `userRoutes.js - /update-membership/:email: Membership updated for ${ email }.` );
     res.status( 200 ).json( { message: 'User membership updated successfully', user: updatedUser } );
 
   } catch ( error ) {
@@ -804,8 +752,6 @@ app.patch( '/api/users/update-membership/:email', verifyToken, async ( req, res 
 // --- Admin Statistics Route ---
 
 app.get( '/api/admin/stats', adminAuth, async ( req, res ) => {
-  console.log( "Backend /api/admin/stats: Request received for admin statistics." );
-  console.log( "Backend /api/admin/stats: req.decoded from JWT:", req.decoded );
 
   try {
     const totalProducts = await Product.countDocuments( {} );
@@ -822,7 +768,6 @@ app.get( '/api/admin/stats', adminAuth, async ( req, res ) => {
       totalUsers,
       totalReviews
     };
-    console.log( "Backend /api/admin/stats: Returning stats:", stats );
     res.status( 200 ).json( stats );
   } catch ( err ) {
     console.error( 'Backend /api/admin/stats: Error in catch block:', err );
@@ -833,7 +778,6 @@ app.get( '/api/admin/stats', adminAuth, async ( req, res ) => {
 
 // --- Coupon Routes ---
 app.post( '/api/coupons', adminAuth, async ( req, res ) => {
-  console.log( "couponRoutes.js - POST /: Admin requested to add new coupon." );
   try {
     const { couponCode, discountAmount, expiryDate, couponDescription } = req.body;
     if ( !couponCode || !discountAmount || !expiryDate || !couponDescription ) {
@@ -848,7 +792,6 @@ app.post( '/api/coupons', adminAuth, async ( req, res ) => {
 
     const newCoupon = new Coupon( { couponCode, discountAmount, expiryDate, couponDescription } );
     const savedCoupon = await newCoupon.save();
-    console.log( "couponRoutes.js - POST /: Coupon added successfully:", savedCoupon.couponCode );
     res.status( 201 ).json( { message: 'Coupon added successfully', coupon: savedCoupon } );
   } catch ( error ) {
     if ( error.code === 11000 ) { return res.status( 409 ).json( { message: 'Coupon code already exists.' } ); }
@@ -858,7 +801,6 @@ app.post( '/api/coupons', adminAuth, async ( req, res ) => {
 } );
 
 app.get( '/api/coupons', adminAuth, async ( req, res ) => {
-  console.log( "couponRoutes.js - GET /: Admin requested all coupons." );
   try {
     const coupons = await Coupon.find( {} ).sort( { createdAt: -1 } );
     res.status( 200 ).json( coupons );
@@ -869,7 +811,6 @@ app.get( '/api/coupons', adminAuth, async ( req, res ) => {
 } );
 
 app.get( '/api/coupons/valid', async ( req, res ) => {
-  console.log( "couponRoutes.js - GET /valid: Request for valid coupons." );
   try {
     const validCoupons = await Coupon.find( { expiryDate: { $gt: new Date() } } ).sort( { expiryDate: 1 } );
     res.status( 200 ).json( validCoupons );
@@ -881,7 +822,6 @@ app.get( '/api/coupons/valid', async ( req, res ) => {
 
 app.get( '/api/coupons/:code', async ( req, res ) => {
   const couponCode = req.params.code.toUpperCase();
-  console.log( `couponRoutes.js - GET /:code: Request for coupon code: ${ couponCode }` );
   try {
     const coupon = await Coupon.findOne( { couponCode: couponCode } );
     if ( !coupon ) {
@@ -898,7 +838,6 @@ app.get( '/api/coupons/:code', async ( req, res ) => {
 } );
 
 app.patch( '/api/coupons/:id', adminAuth, async ( req, res ) => {
-  console.log( `couponRoutes.js - PATCH /:id: Admin requested to update coupon ${ req.params.id }.` );
   try {
     const { id } = req.params;
     const updateData = req.body;
@@ -907,7 +846,6 @@ app.patch( '/api/coupons/:id', adminAuth, async ( req, res ) => {
     }
     const updatedCoupon = await Coupon.findByIdAndUpdate( id, updateData, { new: true, runValidators: true } );
     if ( !updatedCoupon ) { return res.status( 404 ).json( { message: 'Coupon not found.' } ); }
-    console.log( `couponRoutes.js - PATCH /:id: Coupon ${ updatedCoupon.couponCode } updated.` );
     res.status( 200 ).json( { message: 'Coupon updated successfully', coupon: updatedCoupon } );
   } catch ( error ) {
     if ( error.code === 11000 ) { return res.status( 409 ).json( { message: 'Coupon code already exists.' } ); }
@@ -917,12 +855,10 @@ app.patch( '/api/coupons/:id', adminAuth, async ( req, res ) => {
 } );
 
 app.delete( '/api/coupons/:id', adminAuth, async ( req, res ) => {
-  console.log( `couponRoutes.js - DELETE /:id: Admin requested to delete coupon ${ req.params.id }.` );
   try {
     const { id } = req.params;
     const deletedCoupon = await Coupon.findByIdAndDelete( id );
     if ( !deletedCoupon ) { return res.status( 404 ).json( { message: 'Coupon not found.' } ); }
-    console.log( `couponRoutes.js - DELETE /:id: Coupon ${ deletedCoupon.couponCode } deleted.` );
     res.status( 200 ).json( { message: 'Coupon deleted successfully', coupon: deletedCoupon } );
   } catch ( error ) {
     console.error( "couponRoutes.js - DELETE /:id: Error deleting coupon:", error );
@@ -933,11 +869,8 @@ app.delete( '/api/coupons/:id', adminAuth, async ( req, res ) => {
 
 // --- Moderator Specific Product Routes  ---
 app.get( '/api/products/review-queue', moderatorAuth, async ( req, res ) => {
-  console.log( "productRoutes.js - /review-queue: Attempting to fetch products for review queue." );
   try {
     const productsToReview = await Product.find( { status: 'pending' } ).sort( { createdAt: 1 } );
-    console.log( "productRoutes.js - /review-queue: Review Queue Query Result:", productsToReview );
-    console.log( "productRoutes.js - /review-queue: Review Queue Count:", productsToReview.length );
     res.status( 200 ).json( productsToReview );
   } catch ( error ) {
     console.error( "productRoutes.js - /review-queue: Error fetching products for review queue:", error );
@@ -946,11 +879,8 @@ app.get( '/api/products/review-queue', moderatorAuth, async ( req, res ) => {
 } );
 
 app.get( '/api/products/reported', moderatorAuth, async ( req, res ) => {
-  console.log( "productRoutes.js - /reported: Attempting to fetch reported products." );
   try {
     const reportedProducts = await Product.find( { isReported: true } ).sort( { reportCount: -1, createdAt: -1 } );
-    console.log( "productRoutes.js - /reported: Reported Products Query Result:", reportedProducts );
-    console.log( "productRoutes.js - /reported: Reported Products Count:", reportedProducts.length );
     res.status( 200 ).json( reportedProducts );
   } catch ( error ) {
     console.error( "productRoutes.js - /reported: CRITICAL ERROR fetching reported products (check Product Model schema and DB data):", error );
@@ -964,9 +894,6 @@ app.post( '/api/payments/create-payment-intent', verifyToken, async ( req, res )
   const initialAmount = parseFloat( amount );
   let finalAmount = initialAmount;
   let appliedCouponData = null;
-
-  console.log( `Backend /api/payments/create-payment-intent: Request for amount: ${ initialAmount }, email: ${ userEmail }, coupon: ${ couponCode }` );
-  console.log( "Backend /api/payments/create-payment-intent: req.decoded from JWT:", req.decoded );
 
   if ( isNaN( initialAmount ) || initialAmount <= 0 ) {
     console.warn( "Backend /api/payments/create-payment-intent: Invalid amount." );
@@ -991,7 +918,6 @@ app.post( '/api/payments/create-payment-intent', verifyToken, async ( req, res )
         finalAmount = initialAmount - coupon.discountAmount;
         if ( finalAmount < 0 ) finalAmount = 0;
         appliedCouponData = { couponCode: coupon.couponCode, discountAmount: coupon.discountAmount };
-        console.log( `Backend /api/payments/create-payment-intent: Coupon '${ couponCode }' applied. Final amount: ${ finalAmount }` );
       } else {
         console.warn( `Backend /api/payments/create-payment-intent: Invalid or expired coupon code: ${ couponCode }.` );
       }
@@ -1005,7 +931,6 @@ app.post( '/api/payments/create-payment-intent', verifyToken, async ( req, res )
       metadata: { userEmail, userName, userId: user._id.toString(), paymentFor: 'membership_subscription', originalAmount: initialAmount, finalAmount, couponCode: appliedCouponData?.couponCode || 'N/A', couponDiscount: appliedCouponData?.discountAmount || 0 },
     } );
 
-    console.log( `Backend /api/payments/create-payment-intent: Payment Intent created for ${ userEmail }. Client Secret: ${ paymentIntent.client_secret.substring( 0, 10 ) }...` );
     res.status( 200 ).send( { clientSecret: paymentIntent.client_secret } );
 
   } catch ( error ) {
@@ -1016,8 +941,6 @@ app.post( '/api/payments/create-payment-intent', verifyToken, async ( req, res )
 
 app.post( '/api/payments/confirm-payment', verifyToken, async ( req, res ) => {
   const { paymentIntentId, userEmail, userName, amount, couponCodeUsed, couponDiscount, membershipPlan } = req.body;
-
-  console.log( `Backend /api/payments/confirm-payment: Confirmation request for Payment Intent: ${ paymentIntentId }` );
 
   if ( !paymentIntentId || !userEmail || !amount ) {
     return res.status( 400 ).send( { message: 'Payment Intent ID, user email, and amount are required.' } );
@@ -1043,7 +966,6 @@ app.post( '/api/payments/confirm-payment', verifyToken, async ( req, res ) => {
     user.membershipStatus = membershipPlan?.planId === 'monthly_basic' ? 'subscribed' : 'premium';
     user.membershipExpiry = newExpiryDate;
     await user.save();
-    console.log( `Backend /api/payments/confirm-payment: User ${ userEmail } membership updated to ${ user.membershipStatus }.` );
 
     const newPayment = new Payment( {
       transactionId: paymentIntentId,
@@ -1061,7 +983,6 @@ app.post( '/api/payments/confirm-payment', verifyToken, async ( req, res ) => {
       status: paymentIntent.status,
     } );
     await newPayment.save();
-    console.log( `Backend /api/payments/confirm-payment: Payment record created for ${ userEmail }.` );
 
     res.status( 200 ).json( { message: 'Payment successful and membership updated!', user: user } );
 
@@ -1073,7 +994,6 @@ app.post( '/api/payments/confirm-payment', verifyToken, async ( req, res ) => {
 
 app.get( '/api/payments/history/:userEmail', verifyToken, async ( req, res ) => {
   const userEmail = req.params.userEmail;
-  console.log( `Backend /api/payments/history/:userEmail: Request for payment history of ${ userEmail }.` );
 
   if ( req.decoded.email !== userEmail ) {
     console.warn( `Backend /api/payments/history/:userEmail: Forbidden access. Decoded: ${ req.decoded?.email }, Requested: ${ userEmail }. Blocking.` );
@@ -1090,7 +1010,6 @@ app.get( '/api/payments/history/:userEmail', verifyToken, async ( req, res ) => 
 } );
 
 app.get( '/api/payments/all', adminAuth, async ( req, res ) => {
-  console.log( "Backend /api/payments/all: Admin requested all payments." );
   try {
     const allPayments = await Payment.find( {} ).sort( { createdAt: -1 } );
     res.status( 200 ).json( allPayments );
