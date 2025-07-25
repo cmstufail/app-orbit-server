@@ -158,7 +158,8 @@ const port = process.env.PORT || 5000;
 app.use( cors( {
   origin: [
     'http://localhost:5173',
-    'https://my-deployed-app-url.com',
+    'https://app-orbit.web.app',
+    // 'https://app-orbit-server-jet.vercel.app/',
   ],
   credentials: true,
 } ) );
