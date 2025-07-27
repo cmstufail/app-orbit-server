@@ -159,7 +159,6 @@ app.use( cors( {
   origin: [
     'http://localhost:5173',
     'https://app-orbit.web.app',
-    // 'https://app-orbit-server-jet.vercel.app/',
   ],
   credentials: true,
 } ) );
@@ -168,12 +167,16 @@ app.use( cookieParser() );
 
 
 // --- Database Connection with Mongoose ---
-mongoose.connect( process.env.MONGO_URI )
+mongoose.connect( process.env.MONGO_URI, {
+  useNewUrlParser: true,
+  useUnifiedTopology: true,
+  serverSelectionTimeoutMS: 30000,
+  socketTimeoutMS: 45000,
+  connectTimeoutMS: 30000,
+} )
   .then( ( m ) => {
     console.log( "You successfully connected to MongoDB!" );
     console.log( "CONNECTED TO DATABASE:", m.connections[ 0 ].name );
-    console.log( "SERVER STARTUP: JWT_SECRET loaded (first 5 chars):", process.env.JWT_SECRET ? process.env.JWT_SECRET.substring( 0, 5 ) + '...' : 'NOT LOADED' );
-    console.log( "SERVER STARTUP: NODE_ENV:", process.env.NODE_ENV );
   } )
   .catch( err => console.error( "Failed to connect to MongoDB", err ) );
 
@@ -1025,5 +1028,5 @@ app.get( '/', ( req, res ) => {
 } )
 
 app.listen( port, () => {
-  console.log( `plantNet is running on port ${ port }` )
+  console.log( `appOrbit is running on port ${ port }` )
 } )
